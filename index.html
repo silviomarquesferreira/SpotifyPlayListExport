@@ -75,26 +75,7 @@
 </head>
 <body>
   <main>
-    <span class="eyebrow">Spotify · exportação simples</span>
     <h1>Playlists do Sujera (sem i)</h1>
-    <p class="intro">Conecte sua conta, escolha uma playlist e baixe as músicas no formato <strong>Artista - Música</strong>.</p>
-
-    <section class="card" aria-labelledby="setup-title">
-      <h2 id="setup-title">Conectar ao Spotify</h2>
-      <label for="clientId">Client ID do aplicativo Spotify</label>
-      <input id="clientId" name="clientId" autocomplete="off" spellcheck="false" placeholder="Cole o Client ID" value="968d4d1c0db947329ce85e0b4bd67196" required>
-      <p class="hint">O Client ID é público. Não informe nem cole aqui o Client Secret — esta página usa autenticação segura PKCE.</p>
-      <div class="actions">
-        <button id="connectButton" type="button">Entrar com Spotify</button>
-        <button id="logoutButton" class="secondary hidden" type="button">Desconectar</button>
-      </div>
-      <p class="help">
-        Para configurar: crie um app no <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noreferrer">Spotify Developer Dashboard</a>
-        e adicione este endereço em Redirect URIs:
-        <br><code id="redirectUri"></code>
-        <br>Abra esta página em um servidor local (por exemplo, <code>python -m http.server 8000</code>) e cadastre a URL exibida.
-      </p>
-    </section>
 
     <section id="playlistSection" class="card hidden" aria-labelledby="playlist-title">
       <h2 id="playlist-title">Escolher playlist</h2>
@@ -115,9 +96,7 @@
   </main>
 
   <script>
-    const clientIdInput = document.querySelector("#clientId");
-    const connectButton = document.querySelector("#connectButton");
-    const logoutButton = document.querySelector("#logoutButton");
+    const clientId = "968d4d1c0db947329ce85e0b4bd67196";
     const playlistSection = document.querySelector("#playlistSection");
     const playlistSelect = document.querySelector("#playlistSelect");
     const results = document.querySelector("#results");
@@ -129,9 +108,6 @@
     const scopes = "playlist-read-private playlist-read-collaborative";
     let tracksForExport = [];
     let selectedPlaylistName = "";
-
-    document.querySelector("#redirectUri").textContent = redirectUri;
-    clientIdInput.value = localStorage.getItem("spotifyClientId") || clientIdInput.value;
 
     function showStatus(message, isError) {
       status.textContent = message;
@@ -156,23 +132,15 @@
     }
 
     async function connect() {
-      const clientId = clientIdInput.value.trim();
-      if (!clientId) {
-        showStatus("Informe o Client ID do seu app Spotify.", true);
-        clientIdInput.focus();
-        return;
-      }
       if (window.location.protocol === "file:") {
-        showStatus("Abra esta página por um servidor local ou HTTPS antes de conectar.", true);
+        showStatus("Abra esta página por um servidor local ou HTTPS para conectar ao Spotify.", true);
         return;
       }
 
-      localStorage.setItem("spotifyClientId", clientId);
       const verifier = randomString(64);
       const state = randomString(24);
       sessionStorage.setItem("spotifyVerifier", verifier);
       sessionStorage.setItem("spotifyState", state);
-      sessionStorage.setItem("spotifyClientId", clientId);
 
       const params = new URLSearchParams({
         response_type: "code",
@@ -197,12 +165,10 @@
       if (authError) throw new Error("A autorização foi cancelada ou recusada.");
       const expectedState = sessionStorage.getItem("spotifyState");
       const verifier = sessionStorage.getItem("spotifyVerifier");
-      const clientId = sessionStorage.getItem("spotifyClientId");
       sessionStorage.removeItem("spotifyState");
       sessionStorage.removeItem("spotifyVerifier");
-      sessionStorage.removeItem("spotifyClientId");
 
-      if (!expectedState || returnedState !== expectedState || !verifier || !clientId) {
+      if (!expectedState || returnedState !== expectedState || !verifier) {
         throw new Error("Não foi possível validar o retorno do Spotify. Tente conectar novamente.");
       }
 
@@ -235,11 +201,16 @@
 
     async function spotifyGet(url) {
       const token = accessToken();
-      if (!token) throw new Error("Sua sessão expirou. Conecte-se novamente.");
+      if (!token) {
+        await connect();
+        throw new Error("Redirecionando para o login do Spotify.");
+      }
       const response = await fetch(url, { headers: { Authorization: "Bearer " + token } });
       if (response.status === 401) {
-        disconnect(false);
-        throw new Error("Sua sessão expirou. Conecte-se novamente.");
+        sessionStorage.removeItem("spotifyAccessToken");
+        sessionStorage.removeItem("spotifyExpiresAt");
+        await connect();
+        throw new Error("Redirecionando para o login do Spotify.");
       }
       const data = await response.json();
       if (!response.ok) throw new Error(data.error?.message || "O Spotify não conseguiu atender à solicitação.");
@@ -248,29 +219,22 @@
 
     async function loadPlaylists() {
       showStatus("Carregando suas playlists…");
-      connectButton.disabled = true;
-      try {
-        const playlists = [];
-        let url = "https://api.spotify.com/v1/me/playlists?limit=50";
-        while (url) {
-          const page = await spotifyGet(url);
-          playlists.push(...page.items);
-          url = page.next;
-        }
-
-        playlistSelect.replaceChildren(new Option("Selecione uma playlist", ""));
-        playlists.forEach((playlist) => {
-          const option = new Option(playlist.name, playlist.id);
-          option.dataset.name = playlist.name;
-          playlistSelect.add(option);
-        });
-        playlistSection.classList.remove("hidden");
-        logoutButton.classList.remove("hidden");
-        connectButton.classList.add("hidden");
-        showStatus(playlists.length ? "Conectado. Selecione uma playlist para ver as músicas." : "Conectado, mas nenhuma playlist foi encontrada.");
-      } finally {
-        connectButton.disabled = false;
+      const playlists = [];
+      let url = "https://api.spotify.com/v1/me/playlists?limit=50";
+      while (url) {
+        const page = await spotifyGet(url);
+        playlists.push(...page.items);
+        url = page.next;
       }
+
+      playlistSelect.replaceChildren(new Option("Selecione uma playlist", ""));
+      playlists.forEach((playlist) => {
+        const option = new Option(playlist.name, playlist.id);
+        option.dataset.name = playlist.name;
+        playlistSelect.add(option);
+      });
+      playlistSection.classList.remove("hidden");
+      showStatus(playlists.length ? "Selecione uma playlist para ver as músicas." : "Nenhuma playlist foi encontrada.");
     }
 
     async function loadTracks(playlistId) {
@@ -316,30 +280,6 @@
       }
     }
 
-    function disconnect(showMessage) {
-      sessionStorage.removeItem("spotifyAccessToken");
-      sessionStorage.removeItem("spotifyExpiresAt");
-      playlistSection.classList.add("hidden");
-      logoutButton.classList.add("hidden");
-      connectButton.classList.remove("hidden");
-      results.classList.add("hidden");
-      playlistSelect.replaceChildren(new Option("Selecione uma playlist", ""));
-      tracksForExport = [];
-      if (showMessage) showStatus("Conta desconectada.");
-    }
-
-    connectButton.addEventListener("click", async () => {
-      connectButton.disabled = true;
-      try {
-        await connect();
-      } catch (error) {
-        showStatus(error.message || "Não foi possível iniciar a conexão.", true);
-      } finally {
-        connectButton.disabled = false;
-      }
-    });
-
-    logoutButton.addEventListener("click", () => disconnect(true));
     playlistSelect.addEventListener("change", async () => {
       try {
         await loadTracks(playlistSelect.value);
@@ -366,6 +306,8 @@
         const callbackProcessed = await handleCallback();
         if (callbackProcessed || accessToken()) {
           await loadPlaylists();
+        } else {
+          await connect();
         }
       } catch (error) {
         showStatus(error.message || "Ocorreu um erro ao conectar ao Spotify.", true);
