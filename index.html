@@ -131,7 +131,7 @@
     let selectedPlaylistName = "";
 
     document.querySelector("#redirectUri").textContent = redirectUri;
-    clientIdInput.value = localStorage.getItem("spotifyClientId") || "";
+    clientIdInput.value = localStorage.getItem("spotifyClientId") || clientIdInput.value;
 
     function showStatus(message, isError) {
       status.textContent = message;
