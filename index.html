@@ -228,6 +228,7 @@
         url = page.next;
       }
 
+      playlists.sort((left, right) => left.name.localeCompare(right.name, "pt-BR", { sensitivity: "base" }));
       playlistSelect.replaceChildren(new Option("Selecione uma playlist", ""));
       playlists.forEach((playlist) => {
         const option = new Option(playlist.name, playlist.id);
